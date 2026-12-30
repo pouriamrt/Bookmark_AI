@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
 from langchain_community.vectorstores import FAISS
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.mcpserver import Context, MCPServer
 
 from . import config
 from .bookmarks import (
@@ -36,6 +36,10 @@ class AppContext:
     bookmarks: list[dict] = field(default_factory=list)
     vector_store: FAISS | None = None
     folders: list[str] = field(default_factory=list)
+
+
+# Module-level because mcp 2.x does not inject Context into static resources.
+_state = AppContext()
 
 
 def _build_app_state() -> tuple[list[dict], FAISS, list[str]]:
@@ -66,7 +70,7 @@ def _build_app_state() -> tuple[list[dict], FAISS, list[str]]:
 
 
 @asynccontextmanager
-async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
+async def app_lifespan(server: MCPServer) -> AsyncIterator[AppContext]:
     """Initialize bookmarks and vector store once at startup."""
     config.load_env()
     config.setup_logging()
@@ -77,22 +81,20 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
     config.validate_config()
 
     # asyncio.to_thread avoids "asyncio.run() inside running loop" crash
-    bookmarks, vector_store, folders = await asyncio.to_thread(
-        _build_app_state,
+    _state.bookmarks, _state.vector_store, _state.folders = (
+        await asyncio.to_thread(_build_app_state)
     )
 
     logger.info(
         "MCP server ready: %d bookmarks, %d folders",
-        len(bookmarks),
-        len(folders),
+        len(_state.bookmarks),
+        len(_state.folders),
     )
 
-    yield AppContext(
-        bookmarks=bookmarks, vector_store=vector_store, folders=folders,
-    )
+    yield _state
 
 
-mcp = FastMCP(
+mcp = MCPServer(
     "Bookmark AI",
     instructions=(
         "Search and explore the user's Chrome bookmarks using semantic search. "
@@ -252,12 +254,11 @@ async def refresh_bookmarks(ctx: Context = None) -> str:
 
 
 @mcp.resource("bookmarks://folders")
-def list_folders(ctx: Context = None) -> str:
+def list_folders() -> str:
     """List all bookmark folder paths."""
-    app: AppContext = ctx.request_context.lifespan_context
-    if not app.folders:
+    if not _state.folders:
         return "No folders found."
-    return "\n".join(app.folders)
+    return "\n".join(_state.folders)
 
 
 # -- MCP Prompts -----------------------------------------------------------

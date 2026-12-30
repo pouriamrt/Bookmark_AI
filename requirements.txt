@@ -5,4 +5,4 @@ langchain-community
 langchain-openai
 langgraph
 python-dotenv
-mcp[cli]
+mcp[cli]>=2,<3
