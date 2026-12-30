@@ -37,6 +37,7 @@ bookmark_app/
 ├── __main__.py       # python -m bookmark_app support
 ├── config.py         # .env loading, settings, path detection, logging
 ├── bookmarks.py      # Chrome extraction, JSON cache, pickle migration
+├── pages.py          # Fetches page text (public addresses only)
 ├── descriptions.py   # Async LLM description generation with batching
 ├── vectorstore.py    # FAISS vector store management
 ├── agent.py          # LangGraph ReAct agent with system prompt
@@ -47,11 +48,11 @@ bookmark_app/
 ### Pipeline (executed by `ui.main()`):
 
 1. **Config** — Load `.env`, set up logging, validate API key and bookmarks path.
-2. **Bookmark extraction** — Reads Chrome's `Bookmarks` JSON, recursively flattens into `{folder, name, url}` dicts.
+2. **Bookmark extraction** — Reads Chrome's `Bookmarks` and `AccountBookmarks` JSON, recursively flattens into `{folder, name, url}` dicts.
 3. **Merge with cache** — Compares fresh bookmarks against `all_bookmarks.json` cache. Auto-migrates legacy `all_bookmarks.pkl`.
-4. **Description generation** — Async parallel (semaphore-limited) calls to gpt-4.1 for bookmarks missing descriptions.
-5. **Vector store** — Embeds bookmarks with `text-embedding-3-large` into FAISS. Only new docs added on subsequent runs.
-6. **ReAct agent** — LangGraph agent with system prompt, retrieve tool, and memory checkpointing.
+4. **Description generation** — For bookmarks missing descriptions, fetches the page text and calls gpt-4.1 in parallel (semaphore-limited). Failures stay undescribed and are retried next run.
+5. **Vector store** — Embeds bookmarks with `text-embedding-3-large` into FAISS. Document IDs are content hashes, so later runs embed only new or changed docs and delete stale ones.
+6. **ReAct agent** — LangGraph agent with system prompt and retrieve tool. Stateless: the UI sends each chat's history.
 7. **Gradio UI** — Themed chat interface with token-level streaming, example queries, and settings accordion.
 
 ## Key Data Files

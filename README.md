@@ -29,10 +29,10 @@ And the assistant will retrieve the best-matching bookmarks instantly.
 ## 🛠 Features
 
 - 📥 **Bookmark Extraction:** Recursively reads and flattens Chrome's hierarchical bookmark structure.
-- ✍️ **Async Description Generation:** Uses **gpt-4.1** with parallel async calls (semaphore-limited) to generate concise summaries for each bookmark.
+- ✍️ **Async Description Generation:** Opens each bookmarked page and has **gpt-4.1** summarize it, with parallel async calls (semaphore-limited).
 - 🗂 **Persistent Vector Search Engine:** Embeds and indexes bookmarks using **OpenAI's text-embedding-3-large** model and stores them with **FAISS** for fast semantic search.
 - 🤖 **Conversational Agent:** A ReAct-style agent using **LangGraph** with a comprehensive system prompt to handle complex queries.
-- 🧠 **In-Memory Checkpointing:** Maintains state between interactions for a smoother chat experience.
+- 🧠 **Per-Chat Memory:** Follow-up questions use the current chat's history. A new chat starts empty.
 - 💬 **Streaming Chat UI:** Built with **Gradio 5** featuring a themed interface, example queries, and adjustable settings.
 - ⚙️ **Configurable:** All settings (model, retrieval count, paths) configurable via `.env` file.
 - 🔌 **MCP Server:** Expose bookmark tools to any MCP-compatible AI client (Claude Code, Cursor, etc.) via stdio transport.
@@ -62,13 +62,14 @@ Bookmark_AI/
 │   ├── __main__.py           # python -m bookmark_app support
 │   ├── config.py             # .env loading, settings, path detection, logging
 │   ├── bookmarks.py          # Chrome extraction, JSON cache
+│   ├── pages.py              # Fetches page text for descriptions
 │   ├── descriptions.py       # Async LLM description generation with batching
 │   ├── vectorstore.py        # FAISS vector store management
 │   ├── agent.py              # LangGraph ReAct agent with system prompt
 │   ├── ui.py                 # Gradio 5 UI with streaming + main() orchestrator
 │   └── mcp_server.py         # MCP server: tools, resources, prompt
 ├── tests/
-│   └── test_mcp_server.py    # Unit tests for MCP logic functions
+│   └── test_*.py             # Tests; no API key or network needed
 ```
 
 | File / Folder | Purpose |
@@ -85,16 +86,16 @@ Bookmark_AI/
    Reads `.env` file, sets up logging, and validates that the API key and bookmarks file exist.
 
 2. **Extract Bookmarks:**
-   Parses Chrome's JSON-formatted bookmark file into a flat list of `{folder, name, url}` entries.
+   Parses Chrome's JSON-formatted bookmark files into a flat list of `{folder, name, url}` entries.
 
 3. **Merge with Cache:**
-   Compares freshly extracted bookmarks against the JSON cache (URL-based matching). Preserves existing descriptions, adds new bookmarks, drops removed ones.
+   Compares freshly extracted bookmarks against the JSON cache (URL-based matching). Keeps existing descriptions, picks up new names and folders, adds new bookmarks, drops removed ones.
 
 4. **Generate Descriptions:**
-   For bookmarks without a description, makes parallel async calls to **gpt-4.1** (up to 5 concurrent) to generate concise summaries. Failures produce graceful fallbacks.
+   For each bookmark without a description, downloads the page (public addresses only) and sends its text to **gpt-4.1** (up to 5 concurrent calls). If the page can't be read, the description uses only the name, URL and folder. Failed calls are retried on the next run, and progress is saved every 10 bookmarks.
 
 5. **Embed and Store:**
-   Converts bookmark content into embeddings and stores them using a **FAISS** vector database. Only new bookmarks are embedded on subsequent runs.
+   Converts bookmark content into embeddings and stores them using a **FAISS** vector database. Later runs embed only new or changed bookmarks and remove deleted ones.
 
 6. **Setup Retrieval Agent:**
    Creates a ReAct agent with a system prompt that instructs it to always search bookmarks and format results as clickable markdown links.
@@ -111,6 +112,7 @@ Bookmark_AI/
 - `openai`
 - `faiss-cpu`
 - `gradio`
+- `httpx`
 - `python-dotenv`
 - `mcp[cli]` — Model Context Protocol server SDK
 
@@ -153,7 +155,7 @@ python run.py
 4. **The Gradio interface will launch automatically!**
    Open the provided URL in your browser.
 
-The app auto-detects your Chrome bookmarks file. If it can't find it, set `BOOKMARKS_PATH` in your `.env` file.
+The app finds the bookmarks in Chrome's default profile, including ones synced to a signed-in account. For another profile or browser, set `BOOKMARKS_PATH` in your `.env` file.
 
 ---
 
@@ -231,14 +233,14 @@ Once connected, any MCP client can semantically search your bookmarks, browse by
 ## 📢 Notes
 
 - If new bookmarks are added to Chrome, the assistant will automatically detect and describe them on the next run.
-- Bookmark data and embeddings are stored **locally** — no cloud storage or external data saving.
+- Descriptions and embeddings are stored **locally**. To create them, the app visits each bookmarked page and sends its text, name, URL and folder to **OpenAI**.
+- To rewrite descriptions made by an older version, delete `all_bookmarks.json` and run the app again. This calls the model once per bookmark.
 - The project uses **gpt-4.1** and **text-embedding-3-large** models via the **OpenAI** API. Make sure you have access.
 
 ---
 
 ## ⚡ Future Improvements
 
-- Improve description generation with website scraping.
 - Support Firefox, Edge, and other browsers.
 - Add bookmark categorization and tagging.
 
