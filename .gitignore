@@ -9,6 +9,6 @@ __pycache__/
 indexed_urls.json
 
 .env
-all_bookmarks.json
+all_bookmarks.json*
 .claude/
 

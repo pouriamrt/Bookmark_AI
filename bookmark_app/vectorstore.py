@@ -1,6 +1,6 @@
 """FAISS vector store management."""
 
-import json
+import hashlib
 import logging
 from pathlib import Path
 
@@ -11,8 +11,6 @@ from langchain_openai import OpenAIEmbeddings
 from . import config
 
 logger = logging.getLogger(__name__)
-
-_INDEXED_URLS_FILE = "indexed_urls.json"
 
 
 def get_embeddings() -> OpenAIEmbeddings:
@@ -25,73 +23,56 @@ def bookmarks_to_documents(bookmarks: list[dict]) -> list[Document]:
     docs: list[Document] = []
     for bm in bookmarks:
         folder = bm.get("folder", "")
-        page_content = f"{bm['name']}\nFolder: {folder}\n\n{bm['description']}"
+        page_content = f"{bm['name']}\nFolder: {folder}\n\n{bm.get('description', '')}"
         metadata = {"source": bm["url"], "folder": folder}
         docs.append(Document(page_content=page_content, metadata=metadata))
     return docs
 
 
-def _load_indexed_urls(store_path: Path) -> set[str]:
-    """Load the set of indexed URLs from the sidecar file."""
-    sidecar = store_path / _INDEXED_URLS_FILE
-    if sidecar.exists():
-        with sidecar.open("r", encoding="utf-8") as f:
-            return set(json.load(f))
-    return set()
-
-
-def _save_indexed_urls(store_path: Path, urls: set[str]) -> None:
-    """Persist the set of indexed URLs to the sidecar file."""
-    sidecar = store_path / _INDEXED_URLS_FILE
-    with sidecar.open("w", encoding="utf-8") as f:
-        json.dump(sorted(urls), f, ensure_ascii=False, indent=2)
+def _document_id(doc: Document) -> str:
+    """Hash everything the vector depends on, so any change gives a new ID."""
+    parts = (config.EMBEDDING_MODEL, doc.metadata["source"], doc.page_content)
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 
 
 def load_or_create_vectorstore(
     documents: list[Document],
     store_dir: str | None = None,
 ) -> FAISS:
-    """Load an existing FAISS index or create one from *documents*.
+    """Load the FAISS index and sync it with *documents*, or create it.
 
-    New documents are added and stale documents (no longer in *documents*)
-    trigger a full rebuild to keep the index in sync with Chrome bookmarks.
+    Only new or changed documents are embedded; outdated ones are removed.
     """
-    store_dir = store_dir or config.VECTOR_STORE_DIR
-    store_path = Path(store_dir)
+    store_path = Path(store_dir or config.VECTOR_STORE_DIR)
     embeddings = get_embeddings()
+    wanted = {_document_id(d): d for d in documents}
 
-    current_urls = {d.metadata["source"] for d in documents}
-
-    if store_path.exists():
-        indexed_urls = _load_indexed_urls(store_path)
-        stale_urls = indexed_urls - current_urls
-        new_docs = [d for d in documents if d.metadata["source"] not in indexed_urls]
-
-        if stale_urls:
-            logger.info(
-                "Rebuilding vector store: %d stale documents removed", len(stale_urls),
-            )
-            vector_store = FAISS.from_documents(documents, embeddings)
-            vector_store.save_local(store_path)
-            _save_indexed_urls(store_path, current_urls)
-        elif new_docs:
-            logger.info("Adding %d new documents to vector store", len(new_docs))
-            vector_store = FAISS.load_local(
-                store_path, embeddings, allow_dangerous_deserialization=True,
-            )
-            vector_store.add_documents(new_docs)
-            vector_store.save_local(store_path)
-            _save_indexed_urls(store_path, indexed_urls | {d.metadata["source"] for d in new_docs})
-        else:
+    if (store_path / "index.faiss").exists():
+        vector_store = FAISS.load_local(
+            store_path, embeddings, allow_dangerous_deserialization=True,
+        )
+        indexed = set(vector_store.index_to_docstore_id.values())
+        stale = indexed - wanted.keys()
+        new = [doc_id for doc_id in wanted if doc_id not in indexed]
+        if not stale and not new:
             logger.info("Vector store is up to date")
-            vector_store = FAISS.load_local(
-                store_path, embeddings, allow_dangerous_deserialization=True,
+            return vector_store
+        # No overlap means an older index format or another embedding model,
+        # whose vectors may have a different size: rebuild instead of updating.
+        if indexed & wanted.keys():
+            logger.info(
+                "Updating vector store: %d added, %d removed", len(new), len(stale),
             )
-    else:
-        logger.info("Creating new vector store with %d documents", len(documents))
-        store_path.mkdir(parents=True, exist_ok=True)
-        vector_store = FAISS.from_documents(documents, embeddings)
-        vector_store.save_local(store_path)
-        _save_indexed_urls(store_path, current_urls)
+            if stale:
+                vector_store.delete(list(stale))
+            if new:
+                vector_store.add_documents([wanted[i] for i in new], ids=new)
+            vector_store.save_local(store_path)
+            return vector_store
 
+    logger.info("Creating new vector store with %d documents", len(wanted))
+    vector_store = FAISS.from_documents(
+        list(wanted.values()), embeddings, ids=list(wanted),
+    )
+    vector_store.save_local(store_path)
     return vector_store

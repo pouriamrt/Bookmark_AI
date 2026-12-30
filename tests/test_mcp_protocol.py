@@ -1,6 +1,7 @@
 """End-to-end test of the MCP server through a real client session."""
 
 import asyncio
+import time
 from unittest.mock import MagicMock
 
 from langchain_core.documents import Document
@@ -65,3 +66,28 @@ def test_tools_resource_and_prompt_over_mcp(monkeypatch):
             assert "rust" in prompt.messages[0].content.text
 
     asyncio.run(scenario())
+
+
+def test_overlapping_refreshes_run_one_at_a_time(monkeypatch):
+    running = []
+    overlaps = []
+
+    def build():
+        overlaps.append(bool(running))
+        running.append(1)
+        time.sleep(0.05)
+        running.pop()
+        return [], MagicMock(), []
+
+    monkeypatch.setattr(mcp_server, "_build_app_state", build)
+    monkeypatch.setattr(mcp_server.config, "load_env", lambda: None)
+    monkeypatch.setattr(mcp_server.config, "validate_config", lambda: None)
+
+    async def scenario() -> None:
+        async with Client(mcp_server.mcp) as client:
+            await asyncio.gather(
+                *(client.call_tool("refresh_bookmarks", {}) for _ in range(3))
+            )
+
+    asyncio.run(scenario())
+    assert overlaps == [False] * 4

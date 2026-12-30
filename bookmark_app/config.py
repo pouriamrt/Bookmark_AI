@@ -45,30 +45,41 @@ def setup_logging() -> None:
     )
 
 
-def get_bookmarks_path() -> Path:
-    """Locate the Chrome bookmarks file.
-
-    Uses the ``BOOKMARKS_PATH`` environment variable if set, otherwise
-    auto-detects by OS.
-    """
-    env_path = os.environ.get("BOOKMARKS_PATH")
-    if env_path:
-        return Path(env_path).expanduser()
-
+def _chrome_profile_dir() -> Path:
+    """Return Chrome's default profile folder for this OS."""
     system = platform.system()
     if system == "Windows":
         base = Path(os.environ.get("USERPROFILE", ""))
-        return (
-            base / "AppData" / "Local" / "Google" / "Chrome"
-            / "User Data" / "Default" / "Bookmarks"
-        )
+        return base / "AppData" / "Local" / "Google" / "Chrome" / "User Data" / "Default"
     if system == "Darwin":
         return (
             Path.home() / "Library" / "Application Support"
-            / "Google" / "Chrome" / "Default" / "Bookmarks"
+            / "Google" / "Chrome" / "Default"
         )
     # Linux / other Unix
-    return Path.home() / ".config" / "google-chrome" / "Default" / "Bookmarks"
+    return Path.home() / ".config" / "google-chrome" / "Default"
+
+
+def get_bookmarks_paths() -> list[Path]:
+    """Return the existing bookmark files to read.
+
+    ``BOOKMARKS_PATH`` wins if set. Otherwise both of Chrome's files count:
+    signed-in profiles keep synced bookmarks in ``AccountBookmarks``.
+    Raises if there are none, so callers never mistake that for "no bookmarks".
+    """
+    env_path = os.environ.get("BOOKMARKS_PATH")
+    if env_path:
+        candidates = [Path(env_path).expanduser()]
+    else:
+        profile = _chrome_profile_dir()
+        candidates = [profile / "Bookmarks", profile / "AccountBookmarks"]
+    existing = [path for path in candidates if path.exists()]
+    if not existing:
+        raise FileNotFoundError(
+            f"No Chrome bookmarks found at {candidates[0]}. "
+            "Set BOOKMARKS_PATH to the correct file."
+        )
+    return existing
 
 
 def validate_config() -> None:
@@ -78,9 +89,4 @@ def validate_config() -> None:
             "OPENAI_API_KEY is not set. Add it to your .env file or export it."
         )
 
-    bookmarks_path = get_bookmarks_path()
-    if not bookmarks_path.exists():
-        raise FileNotFoundError(
-            f"Chrome bookmarks file not found at {bookmarks_path}. "
-            "Set BOOKMARKS_PATH to the correct location."
-        )
+    get_bookmarks_paths()
