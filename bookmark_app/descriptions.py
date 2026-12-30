@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from typing import Callable
+from collections.abc import Callable
 
 import httpx
 from langchain_openai import ChatOpenAI
@@ -16,8 +16,8 @@ MAX_CONCURRENT = 5
 MAX_CONCURRENT_FETCHES = 20
 
 PROMPT_TEMPLATE = (
-    "Write a concise description (2-3 sentences) of the bookmarked page below, "
-    "to help its owner find it again by searching.\n"
+    "Write a concise plain-text description (2-3 sentences, no markdown) of the "
+    "bookmarked page below, to help its owner find it again by searching.\n"
     "Folder: {folder}\n"
     "Name: {name}\n"
     "URL: {url}\n\n"

@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock
 
 from langchain_core.documents import Document
@@ -68,26 +69,24 @@ def test_tools_resource_and_prompt_over_mcp(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_overlapping_refreshes_run_one_at_a_time(monkeypatch):
+def test_overlapping_builds_run_one_at_a_time(monkeypatch):
     running = []
     overlaps = []
 
-    def build():
+    def describe(bookmarks, on_progress):
         overlaps.append(bool(running))
         running.append(1)
         time.sleep(0.05)
         running.pop()
-        return [], MagicMock(), []
+        return bookmarks
 
-    monkeypatch.setattr(mcp_server, "_build_app_state", build)
-    monkeypatch.setattr(mcp_server.config, "load_env", lambda: None)
-    monkeypatch.setattr(mcp_server.config, "validate_config", lambda: None)
+    monkeypatch.setattr(mcp_server, "load_chrome_bookmarks", list)
+    monkeypatch.setattr(mcp_server, "load_cache", lambda path: [])
+    monkeypatch.setattr(mcp_server, "save_cache", lambda bookmarks, path: None)
+    monkeypatch.setattr(mcp_server, "generate_all_descriptions_sync", describe)
+    monkeypatch.setattr(mcp_server, "load_or_create_vectorstore", MagicMock())
 
-    async def scenario() -> None:
-        async with Client(mcp_server.mcp) as client:
-            await asyncio.gather(
-                *(client.call_tool("refresh_bookmarks", {}) for _ in range(3))
-            )
-
-    asyncio.run(scenario())
-    assert overlaps == [False] * 4
+    with ThreadPoolExecutor(3) as pool:
+        for future in [pool.submit(mcp_server._build_app_state) for _ in range(3)]:
+            future.result()
+    assert overlaps == [False] * 3

@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from html.parser import HTMLParser
-from ipaddress import ip_address
+from ipaddress import IPv4Address, IPv6Network, ip_address
 
 import httpx
 
@@ -18,6 +18,7 @@ _HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; bookmark-indexer)",
     "Accept-Encoding": "identity",
 }
+_NAT64 = IPv6Network("64:ff9b::/96")
 _SKIPPED_TAGS = {"script", "style", "noscript", "template", "svg", "nav", "footer"}
 
 
@@ -73,13 +74,21 @@ async def _resolve(host: str) -> list[str]:
     return [info[4][0] for info in infos]
 
 
+def _is_public(address: str) -> bool:
+    ip = ip_address(address.split("%")[0])
+    # NAT64 addresses carry an IPv4 target in their last 32 bits.
+    if ip in _NAT64:
+        ip = IPv4Address(int(ip) & 0xFFFFFFFF)
+    return ip.is_global
+
+
 async def _require_public_host(request: httpx.Request) -> None:
     """Block local and private addresses; runs before every request."""
     # shortcut: a hostile site could change its DNS between this check and the
     # connection; connect to the checked IP if this ever runs on a shared server.
     # raw_host is the encoded name httpx connects to; url.host can differ from it.
     addresses = await _resolve(request.url.raw_host.decode("ascii"))
-    if not all(ip_address(a.split("%")[0]).is_global for a in addresses):
+    if not all(_is_public(address) for address in addresses):
         raise httpx.RequestError("not a public address", request=request)
 
 

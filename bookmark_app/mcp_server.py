@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -40,8 +41,9 @@ class AppContext:
 
 # Module-level because mcp 2.x does not inject Context into static resources.
 _state = AppContext()
-# Overlapping refreshes would pay twice and write the same files.
-_refresh_lock = asyncio.Lock()
+# Overlapping builds would pay twice and write the same files. A thread lock,
+# because a cancelled request leaves its worker thread running.
+_build_lock = threading.Lock()
 
 
 def _build_app_state() -> tuple[list[dict], FAISS, list[str]]:
@@ -50,25 +52,26 @@ def _build_app_state() -> tuple[list[dict], FAISS, list[str]]:
     Extracted so both the lifespan and refresh_bookmarks share one pipeline.
     Saves cache incrementally every 10 descriptions via the on_progress callback.
     """
-    fresh = load_chrome_bookmarks()
-    cached = load_cache(config.BOOKMARKS_CACHE_PATH)
-    bookmarks = merge_bookmarks(fresh, cached)
+    with _build_lock:
+        fresh = load_chrome_bookmarks()
+        cached = load_cache(config.BOOKMARKS_CACHE_PATH)
+        bookmarks = merge_bookmarks(fresh, cached)
 
-    def _save_progress():
+        def _save_progress():
+            save_cache(bookmarks, config.BOOKMARKS_CACHE_PATH)
+
+        bookmarks = generate_all_descriptions_sync(
+            bookmarks, on_progress=_save_progress,
+        )
         save_cache(bookmarks, config.BOOKMARKS_CACHE_PATH)
 
-    bookmarks = generate_all_descriptions_sync(
-        bookmarks, on_progress=_save_progress,
-    )
-    save_cache(bookmarks, config.BOOKMARKS_CACHE_PATH)
+        documents = bookmarks_to_documents(bookmarks)
+        vector_store = load_or_create_vectorstore(documents)
 
-    documents = bookmarks_to_documents(bookmarks)
-    vector_store = load_or_create_vectorstore(documents)
-
-    folders = sorted(
-        {bm.get("folder", "") for bm in bookmarks if bm.get("folder")}
-    )
-    return bookmarks, vector_store, folders
+        folders = sorted(
+            {bm.get("folder", "") for bm in bookmarks if bm.get("folder")}
+        )
+        return bookmarks, vector_store, folders
 
 
 @asynccontextmanager
@@ -179,8 +182,7 @@ def _get_bookmark_stats_logic(app: AppContext) -> str:
     ]
     lines = [
         f"Total bookmarks: {total}",
-        f"With descriptions: {with_desc}/{total}"
-        f" ({100 * with_desc // max(total, 1)}%)",
+        f"With descriptions: {with_desc}/{total} ({100 * with_desc // max(total, 1)}%)",
         f"Unique folders: {len(folders)}",
         "",
         "Top folders:",
@@ -242,10 +244,9 @@ async def refresh_bookmarks(ctx: Context = None) -> str:
     app: AppContext = ctx.request_context.lifespan_context
 
     # Run in thread to avoid asyncio.run() crash inside running loop
-    async with _refresh_lock:
-        bookmarks, vector_store, folders = await asyncio.to_thread(
-            _build_app_state,
-        )
+    bookmarks, vector_store, folders = await asyncio.to_thread(
+        _build_app_state,
+    )
 
     # Update shared state
     app.bookmarks = bookmarks

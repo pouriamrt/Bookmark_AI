@@ -43,7 +43,7 @@ def test_each_chat_sends_only_its_own_history():
 def test_reply_cannot_load_remote_images():
     agent = MagicMock()
     agent.stream.return_value = [
-        (AIMessageChunk(content="[ok](https://a.example) !"), {}),
+        (AIMessageChunk(content="[ok](https://a.example) !!![y](//d.example) !"), {}),
         (AIMessageChunk(content='[x](https://b.example?q=1) <img src="//c.example">'), {}),
     ]
     final = list(_build_bot_response(agent)("hi", [], 5))[-1]

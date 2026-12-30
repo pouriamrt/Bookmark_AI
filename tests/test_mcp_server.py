@@ -11,7 +11,6 @@ from bookmark_app.mcp_server import (
     _search_bookmarks_logic,
 )
 
-
 SAMPLE_BOOKMARKS = [
     {
         "folder": "/Tools/Dev",

@@ -14,8 +14,10 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 LLM_MODEL = "gpt-4.1"
 EMBEDDING_MODEL = "text-embedding-3-large"
-VECTOR_STORE_DIR = "vector_store"
-BOOKMARKS_CACHE_PATH = "all_bookmarks.json"
+# Absolute, so launching from another folder cannot start a second, paid index.
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+VECTOR_STORE_DIR = str(_PROJECT_ROOT / "vector_store")
+BOOKMARKS_CACHE_PATH = str(_PROJECT_ROOT / "all_bookmarks.json")
 RETRIEVAL_K = 10
 LOG_LEVEL = "INFO"
 
@@ -85,7 +87,7 @@ def get_bookmarks_paths() -> list[Path]:
 def validate_config() -> None:
     """Fail fast if required configuration is missing."""
     if not os.environ.get("OPENAI_API_KEY"):
-        raise EnvironmentError(
+        raise OSError(
             "OPENAI_API_KEY is not set. Add it to your .env file or export it."
         )
 

@@ -1,6 +1,10 @@
 """Tests for bookmark discovery, merging and caching."""
 
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -79,3 +83,23 @@ def test_refresh_with_missing_files_keeps_the_cache(profile, monkeypatch):
     with pytest.raises(FileNotFoundError):
         mcp_server._build_app_state()
     assert load_cache(cache)[0]["description"] == "paid"
+
+
+def test_data_files_do_not_depend_on_the_launch_folder(tmp_path):
+    code = (
+        "from bookmark_app import config; "
+        "print(config.BOOKMARKS_CACHE_PATH, config.VECTOR_STORE_DIR)"
+    )
+    root = Path(config.__file__).parents[1]
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(root)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.split() == [
+        str(root / "all_bookmarks.json"),
+        str(root / "vector_store"),
+    ]

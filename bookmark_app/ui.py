@@ -1,6 +1,7 @@
 """Gradio UI with streaming and application orchestrator."""
 
 import logging
+import re
 
 import gradio as gr
 from gradio.themes.utils import colors
@@ -24,7 +25,7 @@ def _message_text(content: str | list) -> str:
 
 def _without_images(text: str) -> str:
     """Stop a reply steered by a hostile page from loading remote images."""
-    return text.replace("![", "[").replace("<", "&lt;")
+    return re.sub(r"!+\[", "[", text).replace("<", "&lt;")
 
 
 def _build_bot_response(agent):
@@ -41,7 +42,7 @@ def _build_bot_response(agent):
             {"messages": messages},
             stream_mode="messages",
         ):
-            chunk, metadata = chunk_event
+            chunk, _ = chunk_event
             # Only yield AI text content (skip tool calls / tool results)
             # .text, not .content: some models stream content as a list of blocks
             if isinstance(chunk, AIMessageChunk) and chunk.text:
@@ -128,6 +129,8 @@ def main() -> None:
             placeholder="Ask me about your bookmarks ...",
             container=False,
             scale=7,
+            submit_btn=True,
+            stop_btn=True,
         ),
         additional_inputs=[k_slider],
         additional_inputs_accordion=gr.Accordion("Settings", open=False),

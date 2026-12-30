@@ -60,6 +60,7 @@ def test_text_is_capped():
         "http://169.254.169.254/latest/meta-data",
         "http://private.example/",
         "http://mixed.example/",
+        "http://[64:ff9b::7f00:1]/",
     ],
 )
 def test_never_requests_non_public_addresses(url):
