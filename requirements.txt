@@ -1,5 +1,6 @@
 faiss-cpu
 gradio
+httpx
 langchain
 langchain-community
 langchain-openai
