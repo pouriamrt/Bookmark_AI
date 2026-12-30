@@ -30,8 +30,9 @@ def _build_bot_response(agent):
         ):
             chunk, metadata = chunk_event
             # Only yield AI text content (skip tool calls / tool results)
-            if isinstance(chunk, AIMessageChunk) and chunk.content:
-                accumulated += chunk.content
+            # .text, not .content: some models stream content as a list of blocks
+            if isinstance(chunk, AIMessageChunk) and chunk.text:
+                accumulated += chunk.text
                 yield accumulated
 
         # If nothing was streamed (edge case), fall back to empty string
