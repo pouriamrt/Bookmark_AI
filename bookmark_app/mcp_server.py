@@ -24,6 +24,7 @@ from .descriptions import generate_all_descriptions_sync
 from .vectorstore import (
     bookmarks_to_documents,
     load_or_create_vectorstore,
+    search,
 )
 
 logger = logging.getLogger(__name__)
@@ -120,7 +121,7 @@ mcp = MCPServer(
 def _search_bookmarks_logic(app: AppContext, query: str, k: int = 10) -> str:
     """Search bookmarks by semantic similarity (pure logic)."""
     k = max(1, min(30, k))
-    docs = app.vector_store.similarity_search(query, k=k)
+    docs = search(app.vector_store, query, k)
     if not docs:
         return "No bookmarks found matching your query."
     lines = []
@@ -144,6 +145,11 @@ def _whole_word(text: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![^\W_])(?:{words})(?![^\W_])", re.IGNORECASE)
 
 
+def _folder_key(path: str) -> str:
+    """Normalize *path* so that "AI apps" finds "/AI_apps"."""
+    return f"{path}/".lower().replace("_", " ")
+
+
 def _list_bookmarks_logic(
     app: AppContext,
     folder: str = "",
@@ -155,8 +161,11 @@ def _list_bookmarks_logic(
     results = app.bookmarks
     folder = folder.strip().strip("/")
     if folder:
-        pattern = _whole_word(folder)
-        results = [bm for bm in results if pattern.search(bm.get("folder", ""))]
+        # Slashes on both sides keep "AI" from counting "/AI_apps".
+        wanted = _folder_key(f"/{folder}")
+        results = [
+            bm for bm in results if wanted in _folder_key(bm.get("folder", ""))
+        ]
     keyword = keyword.strip()
     if keyword:
         pattern = _whole_word(keyword)
@@ -210,11 +219,13 @@ def _get_bookmark_stats_logic(app: AppContext) -> str:
 
 @mcp.tool()
 def search_bookmarks(query: str, k: int = 10, ctx: Context = None) -> str:
-    """Search bookmarks by semantic similarity.
+    """Search bookmarks by meaning and shared words.
+
+    Returns fewer than k results, or none, when little matches.
 
     Args:
         query: Natural language search query (e.g. "machine learning tutorials")
-        k: Number of results to return (1-30, default 10)
+        k: Maximum number of results (1-30, default 10)
     """
     app: AppContext = ctx.request_context.lifespan_context
     return _search_bookmarks_logic(app, query, k)

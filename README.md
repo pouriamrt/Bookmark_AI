@@ -197,7 +197,7 @@ The project includes an **MCP (Model Context Protocol) server** that exposes boo
 
 | Tool | Description |
 |:-----|:------------|
-| `search_bookmarks(query, k)` | Semantic similarity search over bookmarks |
+| `search_bookmarks(query, k)` | Search by meaning and shared words; shows each page once, and nothing if nothing is close |
 | `list_bookmarks(folder, keyword, limit)` | List and count bookmarks by folder path or whole-word keyword |
 | `get_bookmark_stats()` | Summary statistics — total count, folders, coverage |
 | `refresh_bookmarks()` | Re-extract from Chrome and rebuild the vector store |
@@ -255,6 +255,10 @@ Do the generated descriptions help? I compared three versions of the index on a 
 | Plus a description written from the page (current) | **70%** | 84% | **91%** |
 
 An LLM wrote each query from a later part of the page than the descriptions are based on, without using the product or author name. This covers one collection and generated queries, so expect different numbers on yours.
+
+Search also moves up bookmarks that contain the query's words. On a second set of 236 queries made the same way, that put the right bookmark first 67% of the time, up from 61%, and in the top 10 93% of the time, up from 90%.
+
+Bookmarks that are too far from the query are left out, so a search for something you never saved usually finds nothing. The cutoff was measured with `text-embedding-3-large`; if you change `EMBEDDING_MODEL`, check `MAX_DISTANCE` in `bookmark_app/vectorstore.py`.
 
 ---
 

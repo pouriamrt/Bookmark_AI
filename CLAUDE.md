@@ -42,7 +42,7 @@ bookmark_app/
 ├── bookmarks.py      # Chrome extraction, JSON cache
 ├── pages.py          # Fetches page text (public addresses only)
 ├── descriptions.py   # Async LLM description generation with batching
-├── vectorstore.py    # FAISS vector store management
+├── vectorstore.py    # FAISS index sync and search (ranking, cutoff, dedup)
 ├── agent.py          # LangGraph ReAct agent with system prompt
 ├── ui.py             # Gradio UI with streaming + main() orchestrator
 └── mcp_server.py     # MCP server: tools, resources, prompt for AI clients
@@ -78,7 +78,7 @@ bookmark_app/
 The project includes an MCP server (`bookmark_app/mcp_server.py`) that exposes bookmark operations to any MCP-compatible AI client (Claude Code, Cursor, etc.).
 
 ### Tools
-- **search_bookmarks(query, k=10)** — Semantic similarity search over bookmarks
+- **search_bookmarks(query, k=10)** — Search by meaning and shared words; may return fewer than k results, or none
 - **list_bookmarks(folder, keyword, limit=20)** — List and count bookmarks by folder/whole-word keyword
 - **get_bookmark_stats()** — Summary statistics (counts, folders, coverage)
 - **refresh_bookmarks()** — Re-extract from Chrome and rebuild the vector store

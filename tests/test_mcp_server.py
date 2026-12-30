@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+from langchain_core.documents import Document
 
 from bookmark_app.mcp_server import (
     AppContext,
@@ -105,10 +106,10 @@ class TestListBookmarks:
 
     @pytest.mark.parametrize(
         ("folder", "total"),
-        [("AI", 2), ("/AI/", 2), ("/Agent", 1), ("/AI/Agent", 1), ("Email", 1)],
+        [("AI", 2), ("/AI/", 2), ("/Agent", 1), ("/AI/Agent", 1), ("ai apps", 1)],
     )
-    def test_folder_matches_whole_words(self, folder, total):
-        paths = ["/AI", "/AI/Agent", "/Email", "/Training"]
+    def test_folder_matches_whole_folder_names(self, folder, total):
+        paths = ["/AI", "/AI/Agent", "/Email", "/AI_apps", "/Not AI"]
         app = AppContext(
             bookmarks=[
                 {"name": "x", "url": "https://x.example", "folder": p} for p in paths
@@ -126,41 +127,33 @@ class TestGetBookmarkStats:
         assert "/Tools/Dev: 2" in result
 
 
+def _store(count):
+    """Return a fake vector store with *count* equally close bookmarks."""
+    docs = [
+        Document(
+            page_content=f"Site {i}\nFolder: /Tools\n\nCode hosting.",
+            metadata={"source": f"https://{i}.example", "folder": "/Tools"},
+        )
+        for i in range(count)
+    ]
+    store = MagicMock()
+    store.similarity_search_with_score.return_value = [(d, 1.0) for d in docs]
+    return store
+
+
 class TestSearchBookmarks:
     def test_search_returns_results(self, app_ctx):
-        mock_doc = MagicMock()
-        mock_doc.page_content = "GitHub\nFolder: /Tools/Dev\n\nCode hosting platform."
-        mock_doc.metadata = {"source": "https://github.com", "folder": "/Tools/Dev"}
-
-        mock_vs = MagicMock()
-        mock_vs.similarity_search.return_value = [mock_doc]
-        app_ctx.vector_store = mock_vs
-
+        app_ctx.vector_store = _store(1)
         result = _search_bookmarks_logic(app_ctx, query="code hosting", k=5)
-        assert "GitHub" in result
-        assert "github.com" in result
-        mock_vs.similarity_search.assert_called_once_with("code hosting", k=5)
+        assert result == "1. [Site 0](https://0.example)\n   Folder: /Tools\n   Code hosting."
 
     def test_search_no_results(self, app_ctx):
-        mock_vs = MagicMock()
-        mock_vs.similarity_search.return_value = []
-        app_ctx.vector_store = mock_vs
-
+        app_ctx.vector_store = _store(0)
         result = _search_bookmarks_logic(app_ctx, query="nonexistent", k=5)
         assert "No bookmarks found" in result
 
-    def test_search_clamps_k(self, app_ctx):
-        mock_vs = MagicMock()
-        mock_vs.similarity_search.return_value = []
-        app_ctx.vector_store = mock_vs
-
-        _search_bookmarks_logic(app_ctx, query="test", k=50)
-        mock_vs.similarity_search.assert_called_once_with("test", k=30)
-
-    def test_search_clamps_k_minimum(self, app_ctx):
-        mock_vs = MagicMock()
-        mock_vs.similarity_search.return_value = []
-        app_ctx.vector_store = mock_vs
-
-        _search_bookmarks_logic(app_ctx, query="test", k=-5)
-        mock_vs.similarity_search.assert_called_once_with("test", k=1)
+    @pytest.mark.parametrize(("k", "shown"), [(5, 5), (50, 30), (-5, 1)])
+    def test_search_clamps_k(self, app_ctx, k, shown):
+        app_ctx.vector_store = _store(40)
+        result = _search_bookmarks_logic(app_ctx, query="test", k=k)
+        assert result.count("](") == shown

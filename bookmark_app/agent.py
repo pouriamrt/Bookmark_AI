@@ -13,6 +13,7 @@ from .mcp_server import (
     _get_bookmark_stats_logic,
     _list_bookmarks_logic,
 )
+from .vectorstore import search
 
 logger = logging.getLogger(__name__)
 
@@ -59,14 +60,12 @@ def create_retrieve_tool(vector_store: FAISS):
     @tool(response_format="content_and_artifact")
     def retrieve(query: str):
         """Retrieve bookmarks related to a query."""
-        retrieved_docs = vector_store.similarity_search(
-            query, k=_get_retrieval_k(),
-        )
+        retrieved_docs = search(vector_store, query, _get_retrieval_k())
         serialized = "\n\n".join(
             f"Source: {doc.metadata}\nContent: {doc.page_content}"
             for doc in retrieved_docs
         )
-        return serialized, retrieved_docs
+        return serialized or "No bookmarks found.", retrieved_docs
 
     return retrieve
 

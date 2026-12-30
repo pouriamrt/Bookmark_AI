@@ -2,7 +2,10 @@
 
 import hashlib
 import logging
+import math
+import re
 from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
 
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
@@ -11,6 +14,14 @@ from langchain_openai import OpenAIEmbeddings
 from . import config
 
 logger = logging.getLogger(__name__)
+
+# Measured with text-embedding-3-large on 1,692 bookmarks: right answers are
+# almost always closer than this, unrelated topics almost never are.
+MAX_DISTANCE = 1.45
+# How much closer a bookmark counts if it contains every word of the query.
+WORD_MATCH_BONUS = 0.5
+# Closest bookmarks to rank; more did not improve results.
+CANDIDATES = 50
 
 
 def get_embeddings() -> OpenAIEmbeddings:
@@ -76,3 +87,61 @@ def load_or_create_vectorstore(
     )
     vector_store.save_local(store_path)
     return vector_store
+
+
+def _page_key(url: str) -> tuple:
+    """Identify the page behind *url*, ignoring tracking parameters."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return (url,)
+    host = parts.netloc.lower().removeprefix("www.")
+    path = parts.path.rstrip("/")
+    ignored = set()
+    if host == "github.com":
+        path = path.lower()
+        ignored = {"ref"}  # elsewhere it can name a branch
+    query = tuple(
+        (name, value)
+        for name, value in parse_qsl(parts.query, keep_blank_values=True)
+        if name not in ignored and not name.startswith("utm_")
+    )
+    return host, path, query, parts.fragment
+
+
+def _words(text: str) -> set[str]:
+    """Split *text* into lowercase words, treating plurals as singular."""
+    found = re.findall(r"[^\W_]+", re.sub(r"ies\b", "y", text.lower()))
+    return {word.removesuffix("s") if len(word) > 3 else word for word in found}
+
+
+def search(vector_store: FAISS, query: str, k: int) -> list[Document]:
+    """Return up to *k* bookmarks for *query*, best first; none if none are close.
+
+    Ranks by meaning plus shared words, and shows each page once.
+    """
+    candidates = [
+        (doc, distance, _words(doc.page_content))
+        for doc, distance in vector_store.similarity_search_with_score(
+            query, k=CANDIDATES,
+        )
+    ]
+    # Words that few candidates contain say more about which one is meant.
+    weights = {
+        word: math.log(
+            1 + len(candidates) / (1 + sum(word in words for _, _, words in candidates))
+        )
+        for word in _words(query)
+    }
+    total = sum(weights.values()) or 1
+
+    def score(candidate: tuple[Document, float, set[str]]) -> float:
+        _, distance, words = candidate
+        matched = sum(weights[word] for word in weights.keys() & words)
+        return distance - WORD_MATCH_BONUS * matched / total
+
+    pages: dict[tuple, Document] = {}
+    for doc, distance, _ in sorted(candidates, key=score):
+        if distance <= MAX_DISTANCE:
+            pages.setdefault(_page_key(doc.metadata["source"]), doc)
+    return list(pages.values())[:k]

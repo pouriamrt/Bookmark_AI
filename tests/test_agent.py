@@ -5,6 +5,13 @@ from unittest.mock import MagicMock
 from bookmark_app import agent
 
 
+def test_retrieve_says_when_nothing_matches():
+    store = MagicMock()
+    store.similarity_search_with_score.return_value = []
+    retrieve = agent.create_retrieve_tool(store)
+    assert retrieve.invoke({"query": "bread"}) == "No bookmarks found."
+
+
 def test_agent_can_count_past_the_retrieval_limit(monkeypatch):
     create = MagicMock()
     monkeypatch.setattr(agent, "create_react_agent", create)

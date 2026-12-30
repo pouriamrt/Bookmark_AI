@@ -22,12 +22,11 @@ def _bookmark(name: str, folder: str) -> dict:
 
 def test_tools_resource_and_prompt_over_mcp(monkeypatch):
     store = MagicMock()
-    store.similarity_search.return_value = [
-        Document(
-            page_content="Alpha\nFolder: /A\n\nAbout Alpha.",
-            metadata={"source": "https://example.com/Alpha", "folder": "/A"},
-        )
-    ]
+    alpha = Document(
+        page_content="Alpha\nFolder: /A\n\nAbout Alpha.",
+        metadata={"source": "https://example.com/Alpha", "folder": "/A"},
+    )
+    store.similarity_search_with_score.return_value = [(alpha, 1.0)]
     first = ([_bookmark("Alpha", "/A")], store, ["/A"])
     second = (first[0] + [_bookmark("Beta", "/B")], store, ["/A", "/B"])
     builds = iter([first, second])
