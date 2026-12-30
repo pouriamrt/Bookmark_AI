@@ -14,7 +14,17 @@ from .vectorstore import bookmarks_to_documents, load_or_create_vectorstore
 
 logger = logging.getLogger(__name__)
 
-AGENT_CONFIG = {"configurable": {"thread_id": "default"}}
+
+def _message_text(content: str | list) -> str:
+    """Return the text of a Gradio message, which may be a list of blocks."""
+    if isinstance(content, str):
+        return content
+    return "".join(b.get("text", "") for b in content if isinstance(b, dict))
+
+
+def _without_images(text: str) -> str:
+    """Stop a reply steered by a hostile page from loading remote images."""
+    return text.replace("![", "[").replace("<", "&lt;")
 
 
 def _build_bot_response(agent):
@@ -22,10 +32,13 @@ def _build_bot_response(agent):
 
     def bot_response(message: str, history: list, k: int) -> str:
         set_retrieval_k(int(k))
+        messages = [
+            {"role": m["role"], "content": _message_text(m["content"])} for m in history
+        ]
+        messages.append({"role": "user", "content": message})
         accumulated = ""
         for chunk_event in agent.stream(
-            {"messages": [{"role": "user", "content": message}]},
-            config=AGENT_CONFIG,
+            {"messages": messages},
             stream_mode="messages",
         ):
             chunk, metadata = chunk_event
@@ -33,7 +46,7 @@ def _build_bot_response(agent):
             # .text, not .content: some models stream content as a list of blocks
             if isinstance(chunk, AIMessageChunk) and chunk.text:
                 accumulated += chunk.text
-                yield accumulated
+                yield _without_images(accumulated)
 
         # If nothing was streamed (edge case), fall back to empty string
         if not accumulated:
