@@ -1,5 +1,6 @@
 
 # 📚 AI-Powered Bookmark Assistant
+[![Tests](https://github.com/pouriamrt/Bookmark_AI/actions/workflows/tests.yml/badge.svg)](https://github.com/pouriamrt/Bookmark_AI/actions/workflows/tests.yml)
 [![DOI](https://zenodo.org/badge/973468967.svg)](https://doi.org/10.5281/zenodo.19142306)
 
 An intelligent assistant that reads your Chrome bookmarks, generates short descriptions for them, stores them in a persistent FAISS vector database, and lets you query them conversationally using **gpt-4.1** and a streaming **Gradio** chat UI.
@@ -14,7 +15,7 @@ This project creates a smart, searchable chatbot based on your Chrome bookmarks.
 - Generates meaningful descriptions in parallel using a powerful LLM.
 - Stores bookmark content and metadata in a local persistent FAISS vector database.
 - Retrieves relevant bookmarks based on user queries using semantic search.
-- Offers a themed chat interface with real-time streaming built with **Gradio 5**.
+- Offers a themed chat interface with real-time streaming built with **Gradio**.
 
 This allows you to *ask questions* like:
 
@@ -33,7 +34,7 @@ And the assistant will retrieve the best-matching bookmarks instantly.
 - 🗂 **Persistent Vector Search Engine:** Embeds and indexes bookmarks using **OpenAI's text-embedding-3-large** model and stores them with **FAISS** for fast semantic search.
 - 🤖 **Conversational Agent:** A ReAct-style agent using **LangGraph** with a comprehensive system prompt to handle complex queries.
 - 🧠 **Per-Chat Memory:** Follow-up questions use the current chat's history. A new chat starts empty.
-- 💬 **Streaming Chat UI:** Built with **Gradio 5** featuring a themed interface, example queries, and adjustable settings.
+- 💬 **Streaming Chat UI:** Built with **Gradio** featuring a themed interface, example queries, and adjustable settings.
 - ⚙️ **Configurable:** All settings (model, retrieval count, paths) configurable via `.env` file.
 - 🔌 **MCP Server:** Expose bookmark tools to any MCP-compatible AI client (Claude Code, Cursor, etc.) via stdio transport.
 
@@ -66,7 +67,7 @@ Bookmark_AI/
 │   ├── descriptions.py       # Async LLM description generation with batching
 │   ├── vectorstore.py        # FAISS vector store management
 │   ├── agent.py              # LangGraph ReAct agent with system prompt
-│   ├── ui.py                 # Gradio 5 UI with streaming + main() orchestrator
+│   ├── ui.py                 # Gradio UI with streaming + main() orchestrator
 │   └── mcp_server.py         # MCP server: tools, resources, prompt
 ├── tests/
 │   └── test_*.py             # Tests; no API key or network needed
@@ -125,6 +126,8 @@ pip install -r requirements.txt
 ---
 
 ## 🖥️ How to Run
+
+You need Python 3.11 or newer, Chrome, and an OpenAI API key.
 
 1. **Clone the repository and create a virtual environment:**
 
@@ -212,21 +215,57 @@ python run_mcp.py
 
 ### Connecting from Claude Code
 
-Add to your MCP configuration (e.g. `~/.claude.json` or project `.mcp.json`):
+Run the app once first (`python run.py`). The first index calls the model for every bookmark, which can take longer than an MCP client waits for a server to start.
+
+Then, from the project folder on macOS or Linux:
+
+```bash
+claude mcp add bookmark-ai -- "$PWD/.venv/bin/python" "$PWD/run_mcp.py"
+```
+
+This adds the server for the current project only. Add `--scope user` before `bookmark-ai` to use it everywhere.
+
+### Connecting from other clients
+
+Use the virtual environment's Python and full paths. On Windows, Python is at `.venv\\Scripts\\python.exe`:
 
 ```json
 {
   "mcpServers": {
     "bookmark-ai": {
-      "command": "python",
-      "args": ["run_mcp.py"],
-      "cwd": "/path/to/Bookmark_AI"
+      "command": "/path/to/Bookmark_AI/.venv/bin/python",
+      "args": ["/path/to/Bookmark_AI/run_mcp.py"]
     }
   }
 }
 ```
 
 Once connected, any MCP client can semantically search your bookmarks, browse by folder, view statistics, and refresh the index — all without opening the Gradio UI.
+
+---
+
+## 🎯 Search Quality
+
+Do the generated descriptions help? I compared three versions of the index on a personal collection of about 1,700 bookmarks, using 134 test queries:
+
+| Indexed text | Right bookmark first | In the top 5 | In the top 10 |
+|:-------------|:--------------------:|:------------:|:-------------:|
+| Name and folder only | 54% | 76% | 78% |
+| Plus a description guessed from the name and URL | 60% | 84% | 88% |
+| Plus a description written from the page (current) | **70%** | 84% | **91%** |
+
+An LLM wrote each query from a later part of the page than the descriptions are based on, without using the product or author name. This covers one collection and generated queries, so expect different numbers on yours.
+
+---
+
+## 🧪 Tests
+
+The tests use fakes, so they need no API key and cost nothing:
+
+```bash
+pip install pytest
+python -m pytest
+```
 
 ---
 
