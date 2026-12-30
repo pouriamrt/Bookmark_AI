@@ -55,7 +55,7 @@ bookmark_app/
 3. **Merge with cache** — Compares fresh bookmarks against `all_bookmarks.json` cache.
 4. **Description generation** — For bookmarks missing descriptions, fetches the page text and calls gpt-4.1 in parallel (semaphore-limited). Failures stay undescribed and are retried next run.
 5. **Vector store** — Embeds bookmarks with `text-embedding-3-large` into FAISS. Document IDs are content hashes, so later runs embed only new or changed docs and delete stale ones.
-6. **ReAct agent** — LangGraph agent with system prompt and retrieve tool. Stateless: the UI sends each chat's history.
+6. **ReAct agent** — LangGraph agent with system prompt and three tools: retrieve, plus list and stats (shared with the MCP server). Stateless: the UI sends each chat's history.
 7. **Gradio UI** — Themed chat interface with token-level streaming, example queries, and settings accordion.
 
 ## Key Data Files
@@ -79,7 +79,7 @@ The project includes an MCP server (`bookmark_app/mcp_server.py`) that exposes b
 
 ### Tools
 - **search_bookmarks(query, k=10)** — Semantic similarity search over bookmarks
-- **list_bookmarks(folder, keyword, limit=20)** — Filter bookmarks by folder/keyword
+- **list_bookmarks(folder, keyword, limit=20)** — List and count bookmarks by folder/whole-word keyword
 - **get_bookmark_stats()** — Summary statistics (counts, folders, coverage)
 - **refresh_bookmarks()** — Re-extract from Chrome and rebuild the vector store
 

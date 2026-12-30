@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -134,6 +135,15 @@ def _search_bookmarks_logic(app: AppContext, query: str, k: int = 10) -> str:
     return "\n\n".join(lines)
 
 
+def _whole_word(text: str) -> re.Pattern[str]:
+    """Match *text* or its plural as whole words, so "rag" skips "storage"."""
+    words = re.escape(text) + "(?:e?s)?"
+    if text.lower().endswith("y"):
+        words += "|" + re.escape(text[:-1]) + "ies"
+    # Not \b or \w: "_" separates words in names like my_rag_app.
+    return re.compile(rf"(?<![^\W_])(?:{words})(?![^\W_])", re.IGNORECASE)
+
+
 def _list_bookmarks_logic(
     app: AppContext,
     folder: str = "",
@@ -143,22 +153,25 @@ def _list_bookmarks_logic(
     """List bookmarks with optional filters (pure logic)."""
     limit = max(1, min(MAX_LIST_LIMIT, limit))
     results = app.bookmarks
+    folder = folder.strip().strip("/")
     if folder:
-        results = [
-            bm for bm in results
-            if folder.lower() in bm.get("folder", "").lower()
-        ]
+        pattern = _whole_word(folder)
+        results = [bm for bm in results if pattern.search(bm.get("folder", ""))]
+    keyword = keyword.strip()
     if keyword:
-        kw = keyword.lower()
+        pattern = _whole_word(keyword)
         results = [
             bm for bm in results
-            if kw in bm.get("name", "").lower()
-            or kw in bm.get("description", "").lower()
+            if any(
+                pattern.search(bm.get(key, ""))
+                for key in ("name", "description", "folder")
+            )
         ]
+    total = len(results)
     results = results[:limit]
     if not results:
         return "No bookmarks match the given filters."
-    lines = []
+    lines = [f"Found {total} matching bookmarks, showing {len(results)}."]
     for i, bm in enumerate(results, 1):
         desc = bm.get("description", "")
         lines.append(
@@ -214,11 +227,14 @@ def list_bookmarks(
     limit: int = 20,
     ctx: Context = None,
 ) -> str:
-    """List bookmarks, optionally filtered by folder path or keyword.
+    """List and count bookmarks, optionally filtered by folder path or keyword.
+
+    The first line gives the total number of matches, even beyond the limit.
 
     Args:
-        folder: Filter by folder path (substring match, e.g. "/Tools")
-        keyword: Filter by name or description keyword (case-insensitive)
+        folder: Whole folder name or path, subfolders included (e.g. "/Tools")
+        keyword: Whole word or phrase in the name, description or folder
+            (case-insensitive; use the singular, which also finds plurals)
         limit: Maximum number of results (1-100, default 20)
     """
     app: AppContext = ctx.request_context.lifespan_context

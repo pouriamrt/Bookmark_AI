@@ -89,7 +89,7 @@ def main() -> None:
 
     # -- 5. Agent ---------------------------------------------------------
     llm = get_llm()
-    agent = create_agent(llm, vector_store)
+    agent = create_agent(llm, vector_store, bookmarks)
     bot_response = _build_bot_response(agent)
 
     # -- 6. Gradio UI -----------------------------------------------------

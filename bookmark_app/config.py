@@ -44,6 +44,7 @@ def setup_logging() -> None:
         level=getattr(logging, LOG_LEVEL.upper(), logging.INFO),
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%H:%M:%S",
+        force=True,  # importing the MCP SDK already configures the root logger
     )
 
 

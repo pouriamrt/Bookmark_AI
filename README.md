@@ -32,7 +32,7 @@ And the assistant will retrieve the best-matching bookmarks instantly.
 - 📥 **Bookmark Extraction:** Recursively reads and flattens Chrome's hierarchical bookmark structure.
 - ✍️ **Async Description Generation:** Opens each bookmarked page and has **gpt-4.1** summarize it, with parallel async calls (semaphore-limited).
 - 🗂 **Persistent Vector Search Engine:** Embeds and indexes bookmarks using **OpenAI's text-embedding-3-large** model and stores them with **FAISS** for fast semantic search.
-- 🤖 **Conversational Agent:** A ReAct-style agent using **LangGraph** with a comprehensive system prompt to handle complex queries.
+- 🤖 **Conversational Agent:** A ReAct-style agent using **LangGraph** that searches by meaning, and lists and counts bookmarks by folder or keyword.
 - 🧠 **Per-Chat Memory:** Follow-up questions use the current chat's history. A new chat starts empty.
 - 💬 **Streaming Chat UI:** Built with **Gradio** featuring a themed interface, example queries, and adjustable settings.
 - ⚙️ **Configurable:** All settings (model, retrieval count, paths) configurable via `.env` file.
@@ -99,7 +99,7 @@ Bookmark_AI/
    Converts bookmark content into embeddings and stores them using a **FAISS** vector database. Later runs embed only new or changed bookmarks and remove deleted ones.
 
 6. **Setup Retrieval Agent:**
-   Creates a ReAct agent with a system prompt that instructs it to always search bookmarks and format results as clickable markdown links.
+   Creates a ReAct agent with a system prompt that instructs it to always look up bookmarks and format results as clickable markdown links.
 
 7. **Launch Streaming Chat UI:**
    Runs a themed Gradio interface with token-by-token streaming, example queries, and a settings panel for adjusting the number of results retrieved.
@@ -198,7 +198,7 @@ The project includes an **MCP (Model Context Protocol) server** that exposes boo
 | Tool | Description |
 |:-----|:------------|
 | `search_bookmarks(query, k)` | Semantic similarity search over bookmarks |
-| `list_bookmarks(folder, keyword, limit)` | Filter bookmarks by folder path or keyword |
+| `list_bookmarks(folder, keyword, limit)` | List and count bookmarks by folder path or whole-word keyword |
 | `get_bookmark_stats()` | Summary statistics — total count, folders, coverage |
 | `refresh_bookmarks()` | Re-extract from Chrome and rebuild the vector store |
 

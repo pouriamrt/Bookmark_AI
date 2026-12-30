@@ -67,6 +67,56 @@ class TestListBookmarks:
         result = _list_bookmarks_logic(app_ctx, folder="/Nonexistent", keyword="", limit=20)
         assert "No bookmarks" in result
 
+    def test_reports_total_beyond_limit(self, app_ctx):
+        result = _list_bookmarks_logic(app_ctx, folder="/Tools", limit=1)
+        assert result.startswith("Found 2 matching bookmarks, showing 1.")
+
+    @pytest.mark.parametrize(
+        ("keyword", "matches"),
+        [
+            ("rag", ["RAG intro", "Notes"]),
+            (" RAG ", ["RAG intro", "Notes"]),
+            ("pdf", ["Parser"]),
+            ("c++", ["Parser"]),
+            ("mcp", ["Server"]),
+            ("class", ["my_css_kit"]),
+            ("library", ["my_css_kit"]),
+            ("css", ["my_css_kit"]),
+            ("(", []),
+        ],
+    )
+    def test_keyword_matches_whole_words(self, keyword, matches):
+        rows = [
+            ("RAG intro", "", ""),
+            ("Notes", "Compares RAGs.", ""),
+            ("Disk", "Cheap storage.", ""),
+            ("Parser", "Reads PDFs in C++.", ""),
+            ("Server", "", "/LLM/MCP"),
+            ("my_css_kit", "Classes and libraries.", ""),
+        ]
+        app = AppContext(
+            bookmarks=[
+                {"name": n, "description": d, "folder": f, "url": "https://x.example"}
+                for n, d, f in rows
+            ]
+        )
+        result = _list_bookmarks_logic(app, keyword=keyword)
+        assert [n for n, _, _ in rows if f"[{n}]" in result] == matches
+
+    @pytest.mark.parametrize(
+        ("folder", "total"),
+        [("AI", 2), ("/AI/", 2), ("/Agent", 1), ("/AI/Agent", 1), ("Email", 1)],
+    )
+    def test_folder_matches_whole_words(self, folder, total):
+        paths = ["/AI", "/AI/Agent", "/Email", "/Training"]
+        app = AppContext(
+            bookmarks=[
+                {"name": "x", "url": "https://x.example", "folder": p} for p in paths
+            ]
+        )
+        result = _list_bookmarks_logic(app, folder=folder)
+        assert result.startswith(f"Found {total} matching")
+
 
 class TestGetBookmarkStats:
     def test_returns_stats(self, app_ctx):
