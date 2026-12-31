@@ -89,7 +89,12 @@ def merge_bookmarks(fresh: list[dict], cached: list[dict]) -> list[dict]:
     New bookmarks (present in *fresh* but not in *cached*) are appended
     without a description so the description generator picks them up.
     Bookmarks removed from Chrome (in *cached* but not in *fresh*) are dropped.
+    Raises ValueError when *fresh* is empty.
     """
+    # Saving an empty list would wipe every paid description.
+    if not fresh:
+        raise ValueError("Chrome has no bookmarks, so the saved ones were kept.")
+
     descriptions = {b["url"]: b["description"] for b in cached if "description" in b}
     merged = [
         {**b, "description": descriptions[b["url"]]} if b["url"] in descriptions else {**b}

@@ -68,6 +68,24 @@ def test_tools_resource_and_prompt_over_mcp(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_failed_refresh_says_why_and_keeps_serving(monkeypatch):
+    first = ([_bookmark("Alpha", "/A")], MagicMock(), ["/A"])
+    build = MagicMock(side_effect=[first, ValueError("no bookmarks")])
+    monkeypatch.setattr(mcp_server, "_build_app_state", build)
+    monkeypatch.setattr(mcp_server.config, "load_env", lambda: None)
+    monkeypatch.setattr(mcp_server.config, "validate_config", lambda: None)
+
+    async def scenario() -> None:
+        async with Client(mcp_server.mcp) as client:
+            failed = await client.call_tool("refresh_bookmarks", {})
+            assert failed.is_error
+            assert "no bookmarks" in failed.content[0].text
+            listed = await client.call_tool("list_bookmarks", {})
+            assert "Alpha" in listed.content[0].text
+
+    asyncio.run(scenario())
+
+
 def test_overlapping_builds_run_one_at_a_time(monkeypatch):
     running = []
     overlaps = []
@@ -79,7 +97,9 @@ def test_overlapping_builds_run_one_at_a_time(monkeypatch):
         running.pop()
         return bookmarks
 
-    monkeypatch.setattr(mcp_server, "load_chrome_bookmarks", list)
+    monkeypatch.setattr(
+        mcp_server, "load_chrome_bookmarks", lambda: [_bookmark("Alpha", "/A")]
+    )
     monkeypatch.setattr(mcp_server, "load_cache", lambda path: [])
     monkeypatch.setattr(mcp_server, "save_cache", lambda bookmarks, path: None)
     monkeypatch.setattr(mcp_server, "generate_all_descriptions_sync", describe)

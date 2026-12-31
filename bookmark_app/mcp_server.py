@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 from langchain_community.vectorstores import FAISS
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from . import config
 from .bookmarks import (
@@ -271,9 +272,14 @@ async def refresh_bookmarks(ctx: Context = None) -> str:
     app: AppContext = ctx.request_context.lifespan_context
 
     # Run in thread to avoid asyncio.run() crash inside running loop
-    bookmarks, vector_store, folders = await asyncio.to_thread(
-        _build_app_state,
-    )
+    try:
+        bookmarks, vector_store, folders = await asyncio.to_thread(
+            _build_app_state,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        logger.exception("Refresh failed")
+        # The SDK hides the reason from the client for any other exception type.
+        raise ToolError(f"Still using the previous bookmarks. {exc}") from exc
 
     # Update shared state
     app.bookmarks = bookmarks

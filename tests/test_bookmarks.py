@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from bookmark_app import config, mcp_server
+from bookmark_app import config, mcp_server, ui
 from bookmark_app.bookmarks import (
     load_cache,
     load_chrome_bookmarks,
@@ -82,6 +82,20 @@ def test_refresh_with_missing_files_keeps_the_cache(profile, monkeypatch):
     monkeypatch.setattr(config, "BOOKMARKS_CACHE_PATH", str(cache))
     with pytest.raises(FileNotFoundError):
         mcp_server._build_app_state()
+    assert load_cache(cache)[0]["description"] == "paid"
+
+
+@pytest.mark.parametrize("start", [mcp_server._build_app_state, ui.main])
+def test_empty_chrome_file_keeps_the_cache(start, profile, monkeypatch):
+    _write(profile / "Bookmarks")
+    cache = profile / "cache.json"
+    save_cache([{"folder": "", "name": "a", "url": "u", "description": "paid"}], cache)
+    monkeypatch.setattr(config, "BOOKMARKS_CACHE_PATH", str(cache))
+    monkeypatch.setattr(config, "VECTOR_STORE_DIR", str(profile / "store"))
+    monkeypatch.setattr(config, "load_env", lambda: None)
+    monkeypatch.setattr(config, "setup_logging", lambda: None)
+    with pytest.raises(ValueError, match="no bookmarks"):
+        start()
     assert load_cache(cache)[0]["description"] == "paid"
 
 
